@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Crux VR</title>
+<meta name="claude:search" content="Crux VR is an ice climbing game on walls themed after famous peaks such as Cerro Torre and the Matterhorn. Push off with your arms in VR, or tap to hop on a screen, on a blocky 3D face with rock and brittle ice.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--ink:#10263a;--snow:#f2f8fb;--rope:#ffb000;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{margin:0;height:100%;background:#10263a;color:var(--snow);font:16px/1.4 system-ui,sans-serif;overflow:hidden}
+canvas{display:block;touch-action:none}
+#hud{position:fixed;left:12px;right:12px;top:0;padding-top:calc(10px + env(safe-area-inset-top,0px));pointer-events:none;text-shadow:0 1px 3px #000}
+#bar{height:8px;background:#0007;margin-top:6px}#fill{height:100%;background:var(--rope)}
+#menu{position:fixed;inset:0;overflow:auto;background:#10263aee;padding:calc(24px + env(safe-area-inset-top,0px)) 20px calc(24px + env(safe-area-inset-bottom,0px))}
+h1{font:italic 900 52px/1 system-ui;margin:0 0 8px}
+button{display:block;width:100%;max-width:420px;margin:8px 0;padding:12px;text-align:left;font:inherit;background:var(--snow);color:var(--ink);border:0;border-left:8px solid var(--rope);cursor:pointer}
+#vr{text-align:center;background:var(--rope)}
+</style></head><body>
+<div id="hud"><div id="txt"></div></div>
+<div id="menu"><h1>Crux VR</h1><p id="msg">Pick a peak and climb 40 m. Dark rock is slippery, and pale blue ice breaks.</p><div id="list"></div><button id="vr" hidden>Enter VR</button><p>Headset: swing your arms against anything to push, climb and fling yourself.</p><p>Screen: drag to look, tap a nearby block to slap off it and hop.</p></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),V=()=>new THREE.Vector3();
+// name, height, sky, ice, rock patches, brittle patches, ridge shape
+const PEAKS=[
+['Matterhorn','4,478 m',0x7fb2e5,0xcfe6f2,35,20,[0,2,5,14,7,6,2,1]],
+['Ama Dablam','6,812 m',0x8ec5e8,0xd8eef5,40,30,[1,3,7,12,8,9,3,1]],
+['Eiger','3,967 m',0x8796a8,0xb4cbd8,70,30,[2,6,9,11,10,7,4,2]],
+['Cerro Torre','3,128 m',0x5d7fa8,0xbfe3ee,55,55,[1,2,4,15,15,3,6,2]],
+['K2','8,611 m',0x2e4c7a,0xc4d8ea,60,70,[1,4,8,13,11,6,4,2]]];
+const TOP=40,ren=new THREE.WebGLRenderer({antialias:true});
+ren.xr.enabled=true;ren.setSize(innerWidth,innerHeight);ren.setPixelRatio(Math.min(devicePixelRatio,2));document.body.prepend(ren.domElement);
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.05,500),rig=new THREE.Group();
+cam.rotation.order='YXZ';rig.add(cam);scene.add(rig,new THREE.HemisphereLight(0xffffff,0x35506b,.75));
+const sun=new THREE.DirectionalLight(0xffffff,.65);sun.position.set(-6,6,5);scene.add(sun);
+const mat=c=>new THREE.MeshLambertMaterial({color:c,flatShading:true}),cube=new THREE.BoxGeometry(1,1,1),vel=V();
+let level,boxes=[],peak=0,playing=false,check=0,note='',hang=null,ground=false;
+function box(x,y,z,w,h,d,type,c){const m=new THREE.Mesh(cube,mat(c));m.position.set(x,y,z);m.scale.set(w,h,d);level.add(m);
+ boxes.push({m,type,b:new THREE.Box3(V().set(x-w/2,y-h/2,z-d/2),V().set(x+w/2,y+h/2,z+d/2)),t:0})}
+function build(i){
+ peak=i;if(level)scene.remove(level);level=new THREE.Group();scene.add(level);boxes=[];
+ const P=PEAKS[i];scene.background=new THREE.Color(P[2]);scene.fog=new THREE.Fog(P[2],30,220);
+ const rock=P[4]/500,thin=P[5]/500,R=Math.random;
+ for(let y=0;y<TOP;y+=1)for(let x=-4;x<=4;x+=1.3){
+  const n=R(),type=y>1&&n<rock?1:y>1&&n<rock+thin?2:0,front=-.5+R()*.55+(R()<.08?.45:0);
+  box(x+R()*.2,y+.5,front-1,1.35,1.05,2,type,[P[3],0x4a4540,0x6fc3ff][type])}
+ [13,27,TOP].forEach(y=>box(0,y,0,9,.3,1.8,0,y==TOP?0xe0362c:0xffb000));
+ box(0,-1,8,60,2,20,0,0xf4f8fa);
+ P[6].forEach((h,k)=>{const x=(k-3.5)*24,H=8+h*3;[[14,H,h-6,0x5b6f86],[5,H*.36,h-6+H*.325,0xffffff]].forEach(([r,t,y,c])=>{const m=new THREE.Mesh(new THREE.ConeGeometry(r,t,5),mat(c));m.position.set(x,y,-90-Math.abs(x)*.3);level.add(m)})});
+}
+function mitt(){return new THREE.Mesh(new THREE.IcosahedronGeometry(.08,1),mat(0xe0362c))}
+let taps=2;
+const ctr=[0,1].map(i=>{const c=ren.xr.getController(i);c.add(mitt());c.userData={plant:null};rig.add(c);
+ c.addEventListener('selectstart',()=>{c.userData.held=true;if(!playing&&ctr[1-i].userData.held){build((peak+1)%PEAKS.length);playing=true;reset(0)}});
+ c.addEventListener('selectend',()=>{c.userData.held=false});return c});
+function reset(y){check=y;vel.set(0,0,0);taps=2;rig.position.set(0,y+.2,1.1);
+ if(!ren.xr.isPresenting){rig.position.y+=1.5;cam.rotation.set(.35,0,0)}
+ ctr.forEach(c=>c.userData.plant=null)}
+const inside=(p,r)=>boxes.find(o=>o.b.distanceToPoint(p)<r);
+function normal(o,p){const d=[[p.x-o.b.min.x,-1,0,0],[o.b.max.x-p.x,1,0,0],[p.y-o.b.min.y,0,-1,0],[o.b.max.y-p.y,0,1,0],[o.b.max.z-p.z,0,0,1]].sort((a,b)=>a[0]-b[0])[0];return V().set(d[1],d[2],d[3])}
+function crumble(o,dt){if(o.type!=2)return false;o.t+=dt;if(o.t<1.2)return false;level.remove(o.m);boxes.splice(boxes.indexOf(o),1);note='The ice broke!';return true}
+function body(dy){ // push the player out of blocks
+ const p=(ren.xr.isPresenting?ren.xr.getCamera(cam).getWorldPosition(V()):rig.position.clone());p.y-=dy;
+ const o=inside(p,.22);if(!o)return;const q=o.b.clampPoint(p,V()),n=p.clone().sub(q);let d=n.length();
+ if(d<1e-4){n.copy(normal(o,p));d=0}n.normalize();rig.position.addScaledVector(n,(.22-d));
+ const v=vel.dot(n);if(v<0)vel.addScaledVector(n,-v);taps=2;if(n.y>.7){vel.x*=.85;vel.z*=.85}}
+function vrMove(dt){
+ const move=V();let n=0;rig.updateMatrixWorld(true);
+ ctr.forEach(c=>{const u=c.userData,p=c.getWorldPosition(V()),o=inside(p,.09);
+  if(u.plant){const off=p.clone().sub(u.plant.at);
+   if(!boxes.includes(u.plant.o)||off.dot(u.plant.n)>.04||off.length()>.5)u.plant=null}
+  if(!u.plant&&o)u.plant={o,at:p.clone(),n:normal(o,p)};
+  if(u.plant){move.add(u.plant.at.clone().sub(p));n++;crumble(u.plant.o,dt);if(u.plant.o.type==1)u.plant.at.y-=2*dt}});
+ if(n){move.divideScalar(n);rig.position.add(move);vel.lerp(move.divideScalar(dt).multiplyScalar(1.15).clampLength(0,7),.35)}
+ else{vel.y-=9.8*dt;rig.position.addScaledVector(vel,dt)}
+}
+function flatMove(dt){vel.y-=9.8*dt;rig.position.addScaledVector(vel,dt)}
+let down,last;const el=ren.domElement;
+el.addEventListener('pointerdown',e=>{down=last=[e.clientX,e.clientY]});
+el.addEventListener('pointermove',e=>{if(!down||ren.xr.isPresenting)return;cam.rotation.y+=(e.clientX-last[0])*.005;cam.rotation.x=Math.max(-1.4,Math.min(1.4,cam.rotation.x+(e.clientY-last[1])*.005));last=[e.clientX,e.clientY]});
+el.addEventListener('pointerup',e=>{const d=down;down=null;if(!d||!playing||ren.xr.isPresenting||Math.hypot(e.clientX-d[0],e.clientY-d[1])>10)return;
+ const r=new THREE.Raycaster();r.setFromCamera({x:e.clientX/innerWidth*2-1,y:1-e.clientY/innerHeight*2},cam);
+ const hit=r.intersectObjects(boxes.map(o=>o.m))[0];if(!hit)return;const o=boxes.find(o=>o.m==hit.object);
+ if(hit.distance>3.5){note='Too far to slap.';return}
+ if(!taps){note='Both hands used. Land first.';return}
+ taps--;crumble(o,.7);if(o.type==1){note='Rock is slippery.';vel.set(0,1.5,0);return}
+ const t=hit.point.clone().sub(rig.position);vel.set(t.x*1.6,Math.max(3.5,t.y*2+4.5),.3);note='Slap!'});
+const cv=document.createElement('canvas');cv.width=512;cv.height=128;const tex=new THREE.CanvasTexture(cv),vh=new THREE.Mesh(new THREE.PlaneGeometry(.5,.125),new THREE.MeshBasicMaterial({map:tex,transparent:true,depthTest:false}));
+vh.position.set(0,-.25,-.7);vh.renderOrder=9;cam.add(vh);
+const clock=new THREE.Clock();
+ren.setAnimationLoop(()=>{
+ const dt=Math.min(clock.getDelta(),.033),xr=ren.xr.isPresenting;vh.visible=xr;
+ if(playing){xr?vrMove(dt):flatMove(dt);rig.updateMatrixWorld(true);body(0);body(xr?.9:1.3);
+  if(rig.position.y<check-5){reset(check);note='The rope caught you.'}}
+ const eye=xr?ren.xr.getCamera(cam).getWorldPosition(V()).y:rig.position.y,h=Math.max(0,eye-1.7);
+ const next=[13,27].filter(y=>h>=y&&y>check).pop();if(playing&&next){check=next;note='Checkpoint.'}
+ if(playing&&h>=TOP-.5){playing=false;note='Summit of '+PEAKS[peak][0]+'!';$('msg').textContent=note;if(!xr)$('menu').hidden=false}
+ const line=PEAKS[peak][0]+'  |  '+Math.round(h)+' / '+TOP+' m';
+ $('txt').textContent=line+'. '+note;
+ if(xr){const g=cv.getContext('2d');g.fillStyle='#10263a';g.fillRect(0,0,512,128);g.fillStyle='#fff';g.font='24px sans-serif';g.fillText(line,16,36);g.fillText(playing?note:'Summit! Hold both triggers',16,74);tex.needsUpdate=true}
+ ren.render(scene,cam)});
+PEAKS.forEach((p,i)=>{const b=document.createElement('button');b.textContent=p[0]+', '+p[1];b.onclick=()=>{build(i);$('menu').hidden=true;playing=true;note='';reset(0)};$('list').append(b)});
+if(navigator.xr)navigator.xr.isSessionSupported('immersive-vr').then(ok=>$('vr').hidden=!ok).catch(()=>{});
+$('vr').onclick=async()=>{try{const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']});
+ s.addEventListener('end',()=>{playing=false;$('menu').hidden=false;cam.position.set(0,0,0);cam.rotation.set(0,0,0)});
+ await ren.xr.setSession(s);$('menu').hidden=true;build(peak);playing=true;reset(0)}catch(e){$('msg').textContent='VR is blocked here. Download the file, host it over HTTPS and open it in your headset browser.'}};
+addEventListener('resize',()=>{if(ren.xr.isPresenting)return;cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();ren.setSize(innerWidth,innerHeight)});
+build(0);reset(0);
+</script></body></html>
